@@ -1,7 +1,6 @@
 package com.kawaiilock
 
 import android.accessibilityservice.AccessibilityService
-import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -29,14 +28,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Displays a decorative Kawaii layer during the native Android lock cycle.
- * It never authenticates, dismisses, or replaces Android Keyguard.
- * A tap or upward swipe removes this layer and reveals the real system keyguard.
+ * Displays KawaiiLock as a lightweight screen-on overlay when the user has
+ * intentionally disabled Android's native screen lock. It is not a secure
+ * replacement for Keyguard and must not be presented as device-grade security.
  */
 class KawaiiLockAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var windowManager: WindowManager
-    private lateinit var keyguardManager: KeyguardManager
     private lateinit var powerManager: PowerManager
     private var overlay: View? = null
     private var dismissing = false
@@ -44,8 +42,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
     private var startY = 0f
     private var receiverRegistered = false
     private val showOverlayRunnable = Runnable {
-        if (::powerManager.isInitialized && ::keyguardManager.isInitialized &&
-            powerManager.isInteractive && keyguardManager.isKeyguardLocked) showOverlay()
+        if (::powerManager.isInitialized && powerManager.isInteractive) showOverlay()
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -70,7 +67,6 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
         powerManager = getSystemService(POWER_SERVICE) as PowerManager
 
         val filter = IntentFilter().apply {
@@ -86,14 +82,14 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
         }
         receiverRegistered = true
 
-        if (powerManager.isInteractive && keyguardManager.isKeyguardLocked) {
+        if (powerManager.isInteractive) {
             handler.postDelayed(showOverlayRunnable, 350)
         }
     }
 
     private fun showOverlay() {
-        if (overlay != null || !::keyguardManager.isInitialized) return
-        if (!powerManager.isInteractive || !keyguardManager.isKeyguardLocked) return
+        if (overlay != null || !::powerManager.isInitialized) return
+        if (!powerManager.isInteractive) return
 
         val prefs = getSharedPreferences("kawaii_lock_settings", Context.MODE_PRIVATE)
         val theme = prefs.getInt("theme_index", 0)
@@ -132,7 +128,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
         root.addView(textView("━━━━━━  ↑  ━━━━━━", 20f, accent, true).apply {
             setPadding(0, dp(16), 0, dp(8))
         })
-        root.addView(textView("Se mostrará el bloqueo seguro de Android", 12f, text, false).apply {
+        root.addView(textView("Tu pantalla Kawaii está activa", 12f, text, false).apply {
             setPadding(0, dp(18), 0, 0)
         })
 
@@ -206,7 +202,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
             return
         }
 
-        // Short, lightweight unlock transition; Android's real keyguard remains underneath.
+        // Short, lightweight transition before revealing the home screen.
         dismissing = true
         val fade = ObjectAnimator.ofFloat(current, View.ALPHA, 1f, 0f)
         val shrinkX = ObjectAnimator.ofFloat(current, View.SCALE_X, 1f, 0.94f)
@@ -242,7 +238,8 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (::keyguardManager.isInitialized && !keyguardManager.isKeyguardLocked) hideOverlay(animated = false)
+        // Window changes are expected while the screen is on; do not dismiss
+        // the locker just because Android reports an unlocked Keyguard.
     }
 
     override fun onInterrupt() {
