@@ -18,12 +18,25 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      # Keep the debug signing key stable between CI runs so test APKs can update
+      # the installed app. This key is for development builds only, never production.
+      - name: Restore stable debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: kawaiilock-debug-signing-v1
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Report package version
+        run: |
+          echo "Package: com.kawaiilock"
+          echo "Version code: ${GITHUB_RUN_NUMBER}"
+
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/KawaiiLock.apk
       - name: Upload APK
