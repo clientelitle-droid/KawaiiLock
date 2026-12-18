@@ -61,7 +61,7 @@ class MainActivity : Activity() {
         policyManager = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         adminComponent = ComponentName(this, KawaiiDeviceAdminReceiver::class.java)
         themeIndex = prefs.getInt("theme_index", 0).coerceIn(palettes.indices)
-        if (prefs.getBoolean("setup_completed", false)) buildLockScreen() else buildSetupScreen()
+        if (prefs.getBoolean("setup_completed", false)) buildScreen() else buildSetupScreen()
         handler.post(clockTick)
     }
 
@@ -75,7 +75,6 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private var touchStartY = 0f
 
     private fun buildSetupScreen() {
         val p = palettes[themeIndex]
@@ -94,7 +93,7 @@ class MainActivity : Activity() {
         page.addView(actionButton("↑  Deslizar para desbloquear", p) {
             prefs.edit().putBoolean("setup_completed", true).putString("unlock_mode", "swipe")
                 .remove("pin_hash").remove("pin_salt").apply()
-            buildLockScreen()
+            buildScreen()
         })
         page.addView(actionButton("🔢  Usar PIN de KawaiiLock", p) { configurePin() })
         page.addView(actionButton("🌸  Activar pantalla al encender", p) { openAccessibilitySettings() })
@@ -164,14 +163,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun returnToLocker() {
-        buildLockScreen()
-    }
-
-    override fun onBackPressed() {
-        returnToLocker()
-    }
-
     private fun buildScreen() {
         val palette = palettes[themeIndex]
         val scroll = ScrollView(this).apply {
@@ -198,7 +189,7 @@ class MainActivity : Activity() {
         statusCard.addView(statusView)
         content.addView(statusCard)
 
-        content.addView(actionButton("♡  Volver a pantalla Kawaii", palette) { returnToLocker() })
+        content.addView(actionButton("♡  Vista previa del locker", palette) { showLockPreview() })
         content.addView(actionButton("🔒  Bloquear teléfono ahora", palette) { lockForTest() })
         content.addView(actionButton("Activar permiso de bloqueo", palette) { requestAdmin() })
         content.addView(actionButton("🌸  Configurar pantalla al encender", palette) { openAccessibilitySettings() })
@@ -394,7 +385,7 @@ class MainActivity : Activity() {
                             .apply()
                         Toast.makeText(this, "PIN guardado y aplicado como método de entrada.", Toast.LENGTH_SHORT).show()
                         dialog.dismiss()
-                        buildLockScreen()
+                        buildScreen()
                     }
                 }
                 dialog.show()
