@@ -43,15 +43,26 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
     private var dismissAnimator: AnimatorSet? = null
     private var startY = 0f
     private var receiverRegistered = false
+    private val showOverlayRunnable = Runnable {
+        if (::powerManager.isInitialized && ::keyguardManager.isInitialized &&
+            powerManager.isInteractive && keyguardManager.isKeyguardLocked) showOverlay()
+    }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
-                Intent.ACTION_SCREEN_ON -> handler.postDelayed({
-                    if (powerManager.isInteractive && keyguardManager.isKeyguardLocked) showOverlay()
-                }, 280)
-                Intent.ACTION_SCREEN_OFF,
-                Intent.ACTION_USER_PRESENT -> hideOverlay(animated = false)
+                Intent.ACTION_SCREEN_ON -> {
+                    handler.removeCallbacks(showOverlayRunnable)
+                    handler.postDelayed(showOverlayRunnable, 280)
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    handler.removeCallbacks(showOverlayRunnable)
+                    hideOverlay(animated = false)
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    handler.removeCallbacks(showOverlayRunnable)
+                    hideOverlay(animated = false)
+                }
             }
         }
     }
@@ -76,7 +87,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
         receiverRegistered = true
 
         if (powerManager.isInteractive && keyguardManager.isKeyguardLocked) {
-            handler.postDelayed({ showOverlay() }, 350)
+            handler.postDelayed(showOverlayRunnable, 350)
         }
     }
 
@@ -138,8 +149,10 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> { startY = event.y; true }
                 MotionEvent.ACTION_UP -> {
-                    val swipeUp = startY - event.y > dp(65)
-                    if (swipeUp || event.eventTime - event.downTime < 700) hideOverlay(animated = true)
+                    val swipeDistance = startY - event.y
+                    val swipeUp = swipeDistance > dp(65)
+                    val swipeDown = swipeDistance < -dp(65)
+                    if (swipeUp || swipeDown || event.eventTime - event.downTime < 700) hideOverlay(animated = true)
                     true
                 }
                 else -> true
