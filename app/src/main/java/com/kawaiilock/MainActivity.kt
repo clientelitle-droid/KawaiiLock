@@ -94,14 +94,14 @@ class MainActivity : Activity() {
             setPadding(0, dp(28), 0, dp(12))
         })
         root.addView(label("Hola, qué bueno verte ♡", 21f, palette.text, true))
-        val lockClock = label("--:--", 62f, palette.text, true).apply {
+        clockView = label("--:--", 62f, palette.text, true).apply {
             setPadding(0, dp(28), 0, dp(2))
         }
-        val lockDate = label("", 16f, palette.text, false).apply {
+        dateView = label("", 16f, palette.text, false).apply {
             setPadding(0, 0, 0, dp(42))
         }
-        root.addView(lockClock)
-        root.addView(lockDate)
+        root.addView(clockView)
+        root.addView(dateView)
         root.addView(label("Desliza hacia arriba para desbloquear", 15f, palette.text, true))
         root.addView(label("━━━━━━  ↑  ━━━━━━", 20f, palette.accent, true).apply {
             setPadding(0, dp(16), 0, dp(8))
@@ -110,18 +110,8 @@ class MainActivity : Activity() {
             setPadding(0, dp(18), 0, 0)
         })
         setContentView(root)
-        val update = object : Runnable {
-            override fun run() {
-                if (lockClock.parent != null) {
-                    lockClock.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                    lockDate.text = SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "CL"))
-                        .format(Date()).replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("es", "CL")) else it.toString() }
-                    handler.postDelayed(this, 30_000)
-                }
-            }
-        }
         handler.removeCallbacks(clockTick)
-        handler.post(update)
+        clockTick.run()
         root.setOnTouchListener { _, event ->
             when (event.action) {
                 android.view.MotionEvent.ACTION_DOWN -> {
