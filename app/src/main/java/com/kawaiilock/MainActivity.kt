@@ -191,6 +191,7 @@ class MainActivity : Activity() {
         })
         scroll.addView(content)
         setContentView(scroll)
+        handler.removeCallbacks(clockTick)
         clockTick.run()
         refreshStatus()
     }
