@@ -61,9 +61,8 @@ class MainActivity : Activity() {
         policyManager = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         adminComponent = ComponentName(this, KawaiiDeviceAdminReceiver::class.java)
         themeIndex = prefs.getInt("theme_index", 0).coerceIn(palettes.indices)
-        buildScreen()
+        buildLockScreen()
         handler.post(clockTick)
-        if (prefs.contains("pin_hash")) showPinGate()
     }
 
     override fun onResume() {
@@ -74,6 +73,85 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacks(clockTick)
         super.onDestroy()
+    }
+
+    private var touchStartY = 0f
+
+    private fun buildLockScreen() {
+        val palette = palettes[themeIndex]
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(26), dp(32), dp(26), dp(30))
+            setBackgroundColor(palette.background)
+            isClickable = true
+            isFocusable = true
+        }
+        root.addView(label("KAWAII LOCK", 13f, palette.accent, true).apply {
+            letterSpacing = 0.22f
+        })
+        root.addView(label("🐻", 92f, palette.text, false).apply {
+            setPadding(0, dp(28), 0, dp(12))
+        })
+        root.addView(label("Hola, qué bueno verte ♡", 21f, palette.text, true))
+        val lockClock = label("--:--", 62f, palette.text, true).apply {
+            setPadding(0, dp(28), 0, dp(2))
+        }
+        val lockDate = label("", 16f, palette.text, false).apply {
+            setPadding(0, 0, 0, dp(42))
+        }
+        root.addView(lockClock)
+        root.addView(lockDate)
+        root.addView(label("Desliza hacia arriba para desbloquear", 15f, palette.text, true))
+        root.addView(label("━━━━━━  ↑  ━━━━━━", 20f, palette.accent, true).apply {
+            setPadding(0, dp(16), 0, dp(8))
+        })
+        root.addView(label("Tu espacio seguro y bonito", 12f, palette.text, false).apply {
+            setPadding(0, dp(18), 0, 0)
+        })
+        setContentView(root)
+        val update = object : Runnable {
+            override fun run() {
+                if (lockClock.parent != null) {
+                    lockClock.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                    lockDate.text = SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "CL"))
+                        .format(Date()).replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("es", "CL")) else it.toString() }
+                    handler.postDelayed(this, 30_000)
+                }
+            }
+        }
+        handler.removeCallbacks(clockTick)
+        handler.post(update)
+        root.setOnTouchListener { _, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    touchStartY = event.y
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val distance = touchStartY - event.y
+                    if (distance > dp(70)) unlockToDashboard()
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun unlockToDashboard() {
+        if (prefs.contains("pin_hash")) {
+            showPinGate { buildScreen() }
+        } else {
+            buildScreen()
+        }
+    }
+
+    private fun returnToLocker() {
+        buildLockScreen()
+    }
+
+    override fun onBackPressed() {
+        returnToLocker()
     }
 
     private fun buildScreen() {
@@ -88,7 +166,7 @@ class MainActivity : Activity() {
             setPadding(dp(22), dp(26), dp(22), dp(24))
         }
 
-        content.addView(label("KAWAII LOCK", 13f, palette.accent, true).apply { letterSpacing = 0.18f })
+        content.addView(label("KAWAII LOCK · PANEL", 13f, palette.accent, true).apply { letterSpacing = 0.18f })
         content.addView(label("🐻", 66f, palette.text, false).apply { setPadding(0, dp(8), 0, 0) })
         content.addView(label("Tu espacio seguro y bonito", 19f, palette.text, true))
         clockView = label("--:--", 54f, palette.text, true).apply { setPadding(0, dp(18), 0, 0) }
@@ -102,6 +180,7 @@ class MainActivity : Activity() {
         statusCard.addView(statusView)
         content.addView(statusCard)
 
+        content.addView(actionButton("♡  Volver a pantalla Kawaii", palette) { returnToLocker() })
         content.addView(actionButton("🔒  Bloquear teléfono ahora", palette) { lockForTest() })
         content.addView(actionButton("Activar permiso de bloqueo", palette) { requestAdmin() })
         content.addView(actionButton(if (prefs.contains("pin_hash")) "Cambiar PIN de KawaiiLock" else "Configurar PIN de KawaiiLock", palette) { configurePin() })
@@ -297,18 +376,18 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun showPinGate() {
+    private fun showPinGate(onUnlocked: () -> Unit) {
         val input = EditText(this).apply {
             hint = "Introduce tu PIN"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("🐻 KawaiiLock")
-            .setMessage("Desbloquea la aplicación")
+            .setMessage("Desliza completado. Introduce tu PIN para continuar.")
             .setView(input)
             .setCancelable(false)
-            .setPositiveButton("Entrar", null)
-            .setNegativeButton("Salir") { _, _ -> finish() }
+            .setPositiveButton("Desbloquear", null)
+            .setNegativeButton("Cancelar") { _, _ -> buildLockScreen() }
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -316,6 +395,7 @@ class MainActivity : Activity() {
                 val salt = hexToBytes(saltHex)
                 if (salt.isNotEmpty() && hashPin(input.text.toString(), salt) == prefs.getString("pin_hash", null)) {
                     dialog.dismiss()
+                    onUnlocked()
                 } else {
                     input.error = "PIN incorrecto"
                 }
