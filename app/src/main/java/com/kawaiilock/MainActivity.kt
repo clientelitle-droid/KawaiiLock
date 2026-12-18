@@ -97,6 +97,7 @@ class MainActivity : Activity() {
             buildLockScreen()
         })
         page.addView(actionButton("🔢  Usar PIN de KawaiiLock", p) { configurePin() })
+        page.addView(actionButton("🌸  Activar pantalla al encender", p) { openAccessibilitySettings() })
         page.addView(label(
             "Importante: estos métodos protegen la entrada dentro de KawaiiLock. La pantalla de bloqueo segura del teléfono sigue siendo administrada por Android.",
             12f, p.text, false
@@ -200,6 +201,7 @@ class MainActivity : Activity() {
         content.addView(actionButton("♡  Volver a pantalla Kawaii", palette) { returnToLocker() })
         content.addView(actionButton("🔒  Bloquear teléfono ahora", palette) { lockForTest() })
         content.addView(actionButton("Activar permiso de bloqueo", palette) { requestAdmin() })
+        content.addView(actionButton("🌸  Configurar pantalla al encender", palette) { openAccessibilitySettings() })
         content.addView(actionButton("Tipo de desbloqueo: ${if (prefs.getString("unlock_mode", "swipe") == "pin") "PIN" else "Deslizar"}", palette) { showUnlockTypeSettings() })
         content.addView(actionButton(if (prefs.contains("pin_hash")) "Cambiar PIN de KawaiiLock" else "Configurar PIN de KawaiiLock", palette) { configurePin() })
         if (prefs.contains("pin_hash")) {
@@ -265,13 +267,37 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
+    private fun isKawaiiAccessibilityEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val expected = ComponentName(this, KawaiiLockAccessibilityService::class.java).flattenToString()
+        return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
+    private fun openAccessibilitySettings() {
+        Toast.makeText(
+            this,
+            "Activa Kawaii Lock en Servicios instalados. Luego vuelve aquí.",
+            Toast.LENGTH_LONG
+        ).show()
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
     private fun refreshStatus() {
         if (!::statusView.isInitialized) return
-        statusView.text = if (policyManager.isAdminActive(adminComponent)) {
-            "✓ Permiso de administrador activo. El botón de bloqueo usa la pantalla segura de Android."
+        val adminStatus = if (policyManager.isAdminActive(adminComponent)) {
+            "✓ Administrador activo: puede solicitar el bloqueo nativo."
         } else {
-            "Permiso de administrador desactivado. Puedes activarlo para probar el bloqueo nativo."
+            "Administrador desactivado: el bloqueo manual no está habilitado."
         }
+        val overlayStatus = if (isKawaiiAccessibilityEnabled()) {
+            "✓ Pantalla Kawaii al encender: servicio de accesibilidad activo."
+        } else {
+            "⚠ Pantalla Kawaii al encender: falta activar el servicio de accesibilidad."
+        }
+        statusView.text = "$adminStatus\n\n$overlayStatus"
     }
 
     private fun requestAdmin() {
