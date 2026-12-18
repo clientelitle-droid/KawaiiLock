@@ -1,0 +1,201 @@
+package com.kawaiilock
+
+import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Displays a decorative Kawaii layer during the native Android lock cycle.
+ * It never authenticates, dismisses, or replaces Android Keyguard.
+ * A tap or upward swipe removes this layer and reveals the real system keyguard.
+ */
+class KawaiiLockAccessibilityService : AccessibilityService() {
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var windowManager: WindowManager
+    private lateinit var keyguardManager: KeyguardManager
+    private lateinit var powerManager: PowerManager
+    private var overlay: View? = null
+    private var startY = 0f
+    private var receiverRegistered = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> handler.postDelayed({
+                    if (powerManager.isInteractive && keyguardManager.isKeyguardLocked) showOverlay()
+                }, 280)
+                Intent.ACTION_SCREEN_OFF,
+                Intent.ACTION_USER_PRESENT -> hideOverlay()
+            }
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
+        powerManager = getSystemService(POWER_SERVICE) as PowerManager
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(screenReceiver, filter)
+        }
+        receiverRegistered = true
+
+        if (powerManager.isInteractive && keyguardManager.isKeyguardLocked) {
+            handler.postDelayed({ showOverlay() }, 350)
+        }
+    }
+
+    private fun showOverlay() {
+        if (overlay != null || !::keyguardManager.isInitialized) return
+        if (!powerManager.isInteractive || !keyguardManager.isKeyguardLocked) return
+
+        val prefs = getSharedPreferences("kawaii_lock_settings", Context.MODE_PRIVATE)
+        val theme = prefs.getInt("theme_index", 0)
+        val background: Int
+        val accent: Int
+        val text: Int
+        when (theme) {
+            1 -> { background = Color.rgb(239, 232, 255); accent = Color.rgb(151, 119, 218); text = Color.rgb(67, 55, 91) }
+            2 -> { background = Color.rgb(226, 247, 239); accent = Color.rgb(83, 174, 139); text = Color.rgb(48, 82, 70) }
+            3 -> { background = Color.rgb(38, 37, 58); accent = Color.rgb(224, 147, 190); text = Color.rgb(250, 242, 250) }
+            else -> { background = Color.rgb(255, 232, 240); accent = Color.rgb(232, 112, 157); text = Color.rgb(91, 55, 73) }
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(26), dp(32), dp(26), dp(30))
+            setBackgroundColor(background)
+            isClickable = true
+            isFocusable = false
+        }
+        root.addView(textView("KAWAII LOCK", 13f, accent, true))
+        root.addView(textView("🐻", 92f, text, false).apply {
+            setPadding(0, dp(28), 0, dp(12))
+        })
+        root.addView(textView("Hola, qué bueno verte ♡", 21f, text, true))
+        val clock = textView("--:--", 62f, text, true).apply {
+            setPadding(0, dp(28), 0, dp(2))
+        }
+        val date = textView("", 16f, text, false).apply {
+            setPadding(0, 0, 0, dp(42))
+        }
+        root.addView(clock)
+        root.addView(date)
+        root.addView(textView("Toca o desliza hacia arriba", 15f, text, true))
+        root.addView(textView("━━━━━━  ↑  ━━━━━━", 20f, accent, true).apply {
+            setPadding(0, dp(16), 0, dp(8))
+        })
+        root.addView(textView("Se mostrará el bloqueo seguro de Android", 12f, text, false).apply {
+            setPadding(0, dp(18), 0, 0)
+        })
+
+        val tick = object : Runnable {
+            override fun run() {
+                if (overlay !== root) return
+                clock.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                date.text = SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "CL")).format(Date())
+                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("es", "CL")) else it.toString() }
+                handler.postDelayed(this, 30_000)
+            }
+        }
+        root.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> { startY = event.y; true }
+                MotionEvent.ACTION_UP -> {
+                    val swipeUp = startY - event.y > dp(65)
+                    if (swipeUp || event.eventTime - event.downTime < 700) hideOverlay()
+                    true
+                }
+                else -> true
+            }
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.OPAQUE
+        ).apply {
+            gravity = Gravity.CENTER
+            title = "Kawaii Lock display"
+        }
+
+        try {
+            windowManager.addView(root, params)
+            overlay = root
+            tick.run()
+            root.setTag(R.id.accessibility_overlay_tick, tick)
+        } catch (_: RuntimeException) {
+            overlay = null
+        }
+    }
+
+    private fun hideOverlay() {
+        val current = overlay ?: return
+        (current.getTag(R.id.accessibility_overlay_tick) as? Runnable)?.let { handler.removeCallbacks(it) }
+        try {
+            windowManager.removeView(current)
+        } catch (_: IllegalArgumentException) {
+        } catch (_: IllegalStateException) {
+        }
+        overlay = null
+    }
+
+    private fun textView(value: String, size: Float, color: Int, bold: Boolean) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            gravity = Gravity.CENTER
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (::keyguardManager.isInitialized && !keyguardManager.isKeyguardLocked) hideOverlay()
+    }
+
+    override fun onInterrupt() {
+        hideOverlay()
+    }
+
+    override fun onDestroy() {
+        hideOverlay()
+        handler.removeCallbacksAndMessages(null)
+        if (receiverRegistered) {
+            try { unregisterReceiver(screenReceiver) } catch (_: IllegalArgumentException) {}
+        }
+        super.onDestroy()
+    }
+}
