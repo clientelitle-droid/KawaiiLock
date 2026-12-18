@@ -12,6 +12,11 @@ import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.view.animation.DecelerateInterpolator
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -34,6 +39,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
     private lateinit var keyguardManager: KeyguardManager
     private lateinit var powerManager: PowerManager
     private var overlay: View? = null
+    private var dismissing = false
     private var startY = 0f
     private var receiverRegistered = false
 
@@ -44,7 +50,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
                     if (powerManager.isInteractive && keyguardManager.isKeyguardLocked) showOverlay()
                 }, 280)
                 Intent.ACTION_SCREEN_OFF,
-                Intent.ACTION_USER_PRESENT -> hideOverlay()
+                Intent.ACTION_USER_PRESENT -> hideOverlay(animated = false)
             }
         }
     }
@@ -132,7 +138,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
                 MotionEvent.ACTION_DOWN -> { startY = event.y; true }
                 MotionEvent.ACTION_UP -> {
                     val swipeUp = startY - event.y > dp(65)
-                    if (swipeUp || event.eventTime - event.downTime < 700) hideOverlay()
+                    if (swipeUp || event.eventTime - event.downTime < 700) hideOverlay(animated = true)
                     true
                 }
                 else -> true
@@ -160,15 +166,48 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun hideOverlay() {
+    private fun hideOverlay(animated: Boolean = false) {
         val current = overlay ?: return
+        if (dismissing) return
         (current.tag as? Runnable)?.let { handler.removeCallbacks(it) }
-        try {
-            windowManager.removeView(current)
-        } catch (_: IllegalArgumentException) {
-        } catch (_: IllegalStateException) {
+
+        fun removeCurrent() {
+            if (overlay !== current) return
+            try {
+                windowManager.removeView(current)
+            } catch (_: IllegalArgumentException) {
+            } catch (_: IllegalStateException) {
+            }
+            overlay = null
+            dismissing = false
         }
-        overlay = null
+
+        if (!animated) {
+            removeCurrent()
+            return
+        }
+
+        // Short, lightweight unlock transition; Android's real keyguard remains underneath.
+        dismissing = true
+        val fade = ObjectAnimator.ofFloat(current, View.ALPHA, 1f, 0f)
+        val shrinkX = ObjectAnimator.ofFloat(current, View.SCALE_X, 1f, 0.94f)
+        val shrinkY = ObjectAnimator.ofFloat(current, View.SCALE_Y, 1f, 0.94f)
+        val lift = ObjectAnimator.ofFloat(current, View.TRANSLATION_Y, 0f, -dp(22).toFloat())
+        AnimatorSet().apply {
+            playTogether(fade, shrinkX, shrinkY, lift)
+            duration = 230L
+            interpolator = DecelerateInterpolator()
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    removeCurrent()
+                }
+
+                override fun onAnimationCancel(animation: Animator) {
+                    removeCurrent()
+                }
+            })
+            start()
+        }
     }
 
     private fun textView(value: String, size: Float, color: Int, bold: Boolean) =
@@ -183,15 +222,15 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (::keyguardManager.isInitialized && !keyguardManager.isKeyguardLocked) hideOverlay()
+        if (::keyguardManager.isInitialized && !keyguardManager.isKeyguardLocked) hideOverlay(animated = false)
     }
 
     override fun onInterrupt() {
-        hideOverlay()
+        hideOverlay(animated = false)
     }
 
     override fun onDestroy() {
-        hideOverlay()
+        hideOverlay(animated = false)
         handler.removeCallbacksAndMessages(null)
         if (receiverRegistered) {
             try { unregisterReceiver(screenReceiver) } catch (_: IllegalArgumentException) {}
