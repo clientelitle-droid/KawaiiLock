@@ -40,6 +40,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
     private lateinit var powerManager: PowerManager
     private var overlay: View? = null
     private var dismissing = false
+    private var dismissAnimator: AnimatorSet? = null
     private var startY = 0f
     private var receiverRegistered = false
 
@@ -168,7 +169,11 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
 
     private fun hideOverlay(animated: Boolean = false) {
         val current = overlay ?: return
-        if (dismissing) return
+        if (dismissing) {
+            if (animated) return
+            dismissAnimator?.cancel()
+            return
+        }
         (current.tag as? Runnable)?.let { handler.removeCallbacks(it) }
 
         fun removeCurrent() {
@@ -180,6 +185,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
             }
             overlay = null
             dismissing = false
+            dismissAnimator = null
         }
 
         if (!animated) {
@@ -194,6 +200,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
         val shrinkY = ObjectAnimator.ofFloat(current, View.SCALE_Y, 1f, 0.94f)
         val lift = ObjectAnimator.ofFloat(current, View.TRANSLATION_Y, 0f, -dp(22).toFloat())
         AnimatorSet().apply {
+            dismissAnimator = this
             playTogether(fade, shrinkX, shrinkY, lift)
             duration = 230L
             interpolator = DecelerateInterpolator()
