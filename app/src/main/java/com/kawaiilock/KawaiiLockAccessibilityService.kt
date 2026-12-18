@@ -154,7 +154,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
             windowManager.addView(root, params)
             overlay = root
             tick.run()
-            root.setTag(R.id.accessibility_overlay_tick, tick)
+            root.tag = tick
         } catch (_: RuntimeException) {
             overlay = null
         }
@@ -162,7 +162,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
 
     private fun hideOverlay() {
         val current = overlay ?: return
-        (current.getTag(R.id.accessibility_overlay_tick) as? Runnable)?.let { handler.removeCallbacks(it) }
+        (current.tag as? Runnable)?.let { handler.removeCallbacks(it) }
         try {
             windowManager.removeView(current)
         } catch (_: IllegalArgumentException) {
