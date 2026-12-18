@@ -104,7 +104,11 @@ class MainActivity : Activity() {
 
         content.addView(actionButton("🔒  Bloquear teléfono ahora", palette) { lockForTest() })
         content.addView(actionButton("Activar permiso de bloqueo", palette) { requestAdmin() })
-        content.addView(actionButton("Configurar PIN de KawaiiLock", palette) { configurePin() })
+        content.addView(actionButton(if (prefs.contains("pin_hash")) "Cambiar PIN de KawaiiLock" else "Configurar PIN de KawaiiLock", palette) { configurePin() })
+        if (prefs.contains("pin_hash")) {
+            content.addView(actionButton("Quitar PIN de la aplicación", palette) { removePin() })
+        }
+        content.addView(actionButton("Vista de bloqueo Kawaii", palette) { showLockPreview() })
         content.addView(actionButton("Cambiar tema: ${palette.name}", palette) { cycleTheme() })
         content.addView(actionButton("Seguridad de Android", palette) {
             startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
@@ -192,7 +196,14 @@ class MainActivity : Activity() {
             requestAdmin()
             return
         }
-        policyManager.lockNow()
+        try {
+            policyManager.lockNow()
+        } catch (_: SecurityException) {
+            Toast.makeText(this, "Android no autorizó el bloqueo. Revisa el permiso de administrador.", Toast.LENGTH_LONG).show()
+            refreshStatus()
+        } catch (_: Exception) {
+            Toast.makeText(this, "No se pudo solicitar el bloqueo del dispositivo.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun cycleTheme() {
@@ -202,28 +213,87 @@ class MainActivity : Activity() {
     }
 
     private fun configurePin() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
         val input = EditText(this).apply {
-            hint = "PIN de 4 a 8 dígitos"
+            hint = "Nuevo PIN (4 a 8 dígitos)"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         }
+        val confirmation = EditText(this).apply {
+            hint = "Repite el PIN"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        }
+        panel.addView(input)
+        panel.addView(confirmation)
         AlertDialog.Builder(this)
             .setTitle("PIN de KawaiiLock")
-            .setMessage("Este PIN protege la entrada a KawaiiLock, no sustituye el PIN seguro de Android.")
-            .setView(input)
-            .setPositiveButton("Guardar") { _, _ ->
-                val pin = input.text.toString()
-                if (pin.length !in 4..8 || pin.any { !it.isDigit() }) {
-                    Toast.makeText(this, "Usa entre 4 y 8 números.", Toast.LENGTH_LONG).show()
-                } else {
-                    val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-                    prefs.edit()
-                        .putString("pin_salt", salt.joinToString("") { b -> "%02x".format(b) })
-                        .putString("pin_hash", hashPin(pin, salt))
-                        .apply()
-                    Toast.makeText(this, "PIN de la aplicación guardado.", Toast.LENGTH_SHORT).show()
-                }
-            }
+            .setMessage("Protege la entrada a esta aplicación. No sustituye ni cambia el PIN seguro de Android.")
+            .setView(panel)
+            .setPositiveButton("Guardar", null)
             .setNegativeButton("Cancelar", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val pin = input.text.toString()
+                        if (pin.length !in 4..8 || pin.any { !it.isDigit() }) {
+                            input.error = "Usa entre 4 y 8 números."
+                            return@setOnClickListener
+                        }
+                        if (pin != confirmation.text.toString()) {
+                            confirmation.error = "Los PIN no coinciden."
+                            return@setOnClickListener
+                        }
+                        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+                        prefs.edit()
+                            .putString("pin_salt", salt.joinToString("") { b -> "%02x".format(b) })
+                            .putString("pin_hash", hashPin(pin, salt))
+                            .apply()
+                        Toast.makeText(this, "PIN de la aplicación guardado.", Toast.LENGTH_SHORT).show()
+                        dialog.dismiss()
+                        refreshStatus()
+                    }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun removePin() {
+        AlertDialog.Builder(this)
+            .setTitle("Quitar PIN")
+            .setMessage("La aplicación dejará de pedir su PIN al abrirse. El bloqueo seguro de Android no se modifica.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Quitar") { _, _ ->
+                prefs.edit().remove("pin_hash").remove("pin_salt").apply()
+                Toast.makeText(this, "PIN de KawaiiLock eliminado.", Toast.LENGTH_SHORT).show()
+                buildScreen()
+            }
+            .show()
+    }
+
+    private fun showLockPreview() {
+        val p = palettes[themeIndex]
+        val preview = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(30), dp(24), dp(30))
+            setBackgroundColor(p.background)
+        }
+        preview.addView(label("🐻", 72f, p.text, false))
+        preview.addView(label("Kawaii Lock", 25f, p.text, true))
+        preview.addView(label(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()), 58f, p.text, true))
+        preview.addView(label(
+            SimpleDateFormat("EEEE, d 'de' MMMM", Locale("es", "CL")).format(Date()),
+            16f, p.text, false
+        ))
+        preview.addView(label("Tu día, a tu ritmo ✨", 15f, p.accent, true).apply {
+            setPadding(0, dp(18), 0, dp(12))
+        })
+        preview.addView(actionButton("Volver a KawaiiLock", p) { })
+        AlertDialog.Builder(this)
+            .setView(preview)
+            .setPositiveButton("Cerrar", null)
             .show()
     }
 
