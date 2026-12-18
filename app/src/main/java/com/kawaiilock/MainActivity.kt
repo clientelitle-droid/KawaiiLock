@@ -61,7 +61,7 @@ class MainActivity : Activity() {
         policyManager = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         adminComponent = ComponentName(this, KawaiiDeviceAdminReceiver::class.java)
         themeIndex = prefs.getInt("theme_index", 0).coerceIn(palettes.indices)
-        buildLockScreen()
+        if (prefs.getBoolean("setup_completed", false)) buildLockScreen() else buildSetupScreen()
         handler.post(clockTick)
     }
 
@@ -76,6 +76,33 @@ class MainActivity : Activity() {
     }
 
     private var touchStartY = 0f
+
+    private fun buildSetupScreen() {
+        val p = palettes[themeIndex]
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(28), dp(24), dp(28))
+            setBackgroundColor(p.background)
+        }
+        page.addView(label("KAWAII LOCK", 14f, p.accent, true))
+        page.addView(label("🐻", 76f, p.text, false).apply { setPadding(0, dp(18), 0, dp(8)) })
+        page.addView(label("¡Vamos a configurarlo!", 24f, p.text, true))
+        page.addView(label("Elige cómo quieres entrar a KawaiiLock.", 15f, p.text, false).apply {
+            setPadding(dp(8), dp(8), dp(8), dp(18))
+        })
+        page.addView(actionButton("↑  Deslizar para desbloquear", p) {
+            prefs.edit().putBoolean("setup_completed", true).putString("unlock_mode", "swipe")
+                .remove("pin_hash").remove("pin_salt").apply()
+            buildLockScreen()
+        })
+        page.addView(actionButton("🔢  Usar PIN de KawaiiLock", p) { configurePin() })
+        page.addView(label(
+            "Importante: estos métodos protegen la entrada dentro de KawaiiLock. La pantalla de bloqueo segura del teléfono sigue siendo administrada por Android.",
+            12f, p.text, false
+        ).apply { setPadding(dp(8), dp(20), dp(8), 0) })
+        setContentView(page)
+    }
 
     private fun buildLockScreen() {
         val palette = palettes[themeIndex]
@@ -129,7 +156,7 @@ class MainActivity : Activity() {
     }
 
     private fun unlockToDashboard() {
-        if (prefs.contains("pin_hash")) {
+        if (prefs.getString("unlock_mode", "swipe") == "pin") {
             showPinGate { buildScreen() }
         } else {
             buildScreen()
@@ -173,6 +200,7 @@ class MainActivity : Activity() {
         content.addView(actionButton("♡  Volver a pantalla Kawaii", palette) { returnToLocker() })
         content.addView(actionButton("🔒  Bloquear teléfono ahora", palette) { lockForTest() })
         content.addView(actionButton("Activar permiso de bloqueo", palette) { requestAdmin() })
+        content.addView(actionButton("Tipo de desbloqueo: ${if (prefs.getString("unlock_mode", "swipe") == "pin") "PIN" else "Deslizar"}", palette) { showUnlockTypeSettings() })
         content.addView(actionButton(if (prefs.contains("pin_hash")) "Cambiar PIN de KawaiiLock" else "Configurar PIN de KawaiiLock", palette) { configurePin() })
         if (prefs.contains("pin_hash")) {
             content.addView(actionButton("Quitar PIN de la aplicación", palette) { removePin() })
@@ -282,6 +310,22 @@ class MainActivity : Activity() {
         buildScreen()
     }
 
+    private fun showUnlockTypeSettings() {
+        AlertDialog.Builder(this)
+            .setTitle("Tipo de desbloqueo")
+            .setItems(arrayOf("Deslizar", "PIN de KawaiiLock")) { _, which ->
+                if (which == 0) {
+                    prefs.edit().putString("unlock_mode", "swipe").remove("pin_hash").remove("pin_salt").apply()
+                    Toast.makeText(this, "Desbloqueo por deslizamiento aplicado.", Toast.LENGTH_SHORT).show()
+                    buildScreen()
+                } else {
+                    configurePin()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun configurePin() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -319,10 +363,12 @@ class MainActivity : Activity() {
                         prefs.edit()
                             .putString("pin_salt", salt.joinToString("") { b -> "%02x".format(b) })
                             .putString("pin_hash", hashPin(pin, salt))
+                            .putString("unlock_mode", "pin")
+                            .putBoolean("setup_completed", true)
                             .apply()
-                        Toast.makeText(this, "PIN de la aplicación guardado.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "PIN guardado y aplicado como método de entrada.", Toast.LENGTH_SHORT).show()
                         dialog.dismiss()
-                        refreshStatus()
+                        buildLockScreen()
                     }
                 }
                 dialog.show()
@@ -335,7 +381,7 @@ class MainActivity : Activity() {
             .setMessage("La aplicación dejará de pedir su PIN al abrirse. El bloqueo seguro de Android no se modifica.")
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Quitar") { _, _ ->
-                prefs.edit().remove("pin_hash").remove("pin_salt").apply()
+                prefs.edit().remove("pin_hash").remove("pin_salt").putString("unlock_mode", "swipe").apply()
                 Toast.makeText(this, "PIN de KawaiiLock eliminado.", Toast.LENGTH_SHORT).show()
                 buildScreen()
             }
