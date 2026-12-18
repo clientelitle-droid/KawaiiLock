@@ -45,6 +45,8 @@ class MainActivity : Activity() {
         Palette("Noche", Color.rgb(38, 37, 58), Color.rgb(57, 54, 80), Color.rgb(224, 147, 190), Color.rgb(250, 242, 250))
     )
 
+    private var touchStartY = 0f
+
     private val clockTick = object : Runnable {
         override fun run() {
             if (::clockView.isInitialized) {
