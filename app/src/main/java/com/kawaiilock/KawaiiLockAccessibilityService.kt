@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.Handler
+import android.app.KeyguardManager
 import android.os.Looper
 import android.os.PowerManager
 import android.animation.Animator
@@ -36,13 +37,16 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var windowManager: WindowManager
     private lateinit var powerManager: PowerManager
+    private lateinit var keyguardManager: KeyguardManager
     private var overlay: View? = null
     private var dismissing = false
     private var dismissAnimator: AnimatorSet? = null
     private var startY = 0f
     private var receiverRegistered = false
     private val showOverlayRunnable = Runnable {
-        if (::powerManager.isInitialized && powerManager.isInteractive) showOverlay()
+        if (::powerManager.isInitialized && ::keyguardManager.isInitialized &&
+            OverlayPolicy.shouldShowOverlay(powerManager.isInteractive, keyguardManager.isKeyguardLocked)
+        ) showOverlay()
     }
 
     private val screenReceiver = object : BroadcastReceiver() {
@@ -68,6 +72,7 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
@@ -82,14 +87,14 @@ class KawaiiLockAccessibilityService : AccessibilityService() {
         }
         receiverRegistered = true
 
-        if (powerManager.isInteractive) {
+        if (OverlayPolicy.shouldShowOverlay(powerManager.isInteractive, keyguardManager.isKeyguardLocked)) {
             handler.postDelayed(showOverlayRunnable, 350)
         }
     }
 
     private fun showOverlay() {
         if (overlay != null || !::powerManager.isInitialized) return
-        if (!powerManager.isInteractive) return
+        if (!OverlayPolicy.shouldShowOverlay(powerManager.isInteractive, keyguardManager.isKeyguardLocked)) return
 
         val prefs = getSharedPreferences("kawaii_lock_settings", Context.MODE_PRIVATE)
         val theme = prefs.getInt("theme_index", 0)
