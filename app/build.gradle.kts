@@ -8,6 +8,10 @@ val ciVersionCode = providers.environmentVariable("GITHUB_RUN_NUMBER")
     ?.toIntOrNull()
     ?: 2
 
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
+
 android {
     namespace = "com.kawaiilock"
     compileSdk = 35
